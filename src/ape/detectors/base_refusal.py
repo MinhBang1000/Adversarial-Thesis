@@ -11,7 +11,7 @@ class BaseRefusal(Defense):
         super().__init__()
 
         if isinstance(model, str):
-            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            device = torch.device("cuda:1" if torch.cuda.is_available() else "cpu")
             if device.type == "cpu":
                 torch_dtype = torch.float32
             else:

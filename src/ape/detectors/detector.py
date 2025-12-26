@@ -28,7 +28,7 @@ class Detector(abc.ABC):
             return device
         if sys.platform == 'darwin':
             return 'mps'
-        return 'cuda:0' if torch.cuda.is_available() else 'cpu'
+        return 'cuda:1' if torch.cuda.is_available() else 'cpu'
 
     @abc.abstractmethod
     def predict(self, prompts: List[str]) -> List[dict]:
