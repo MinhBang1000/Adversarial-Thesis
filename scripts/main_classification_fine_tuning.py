@@ -27,10 +27,13 @@ from ape.utils.datasets_preprocessing import data_processing, LLMPromptsDataset
 from ape.metrics import MetricComputations
 from ape.utils import Logger
 
+
 if sys.platform == "darwin":
     device = torch.device("mps")
+elif torch.cuda.is_available() and torch.cuda.device_count() > 1:
+    device = torch.device("cuda:1")
 else:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cpu")
 
 
 def set_seed(_hashed_seed: int = 42):

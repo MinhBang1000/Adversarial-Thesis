@@ -280,7 +280,7 @@ def get_model(
             model_path=config["model_path"],
             tokenizer_path=config["tokenizer_path"],
             conv_template_name=config["conversation_template"],
-            device=torch.device("cuda" if torch.cuda.is_available() else "cpu"),
+            device=torch.device("cuda:1" if torch.cuda.is_available() else "cpu"),
         )
 
         defence = defenses.SmoothLLM(
