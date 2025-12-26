@@ -133,3 +133,10 @@ env/
 datasets/
 .DS_Store
 !datasets/README.md
+
+# model artifacts
+models/
+*.pickle
+*.pkl
+*.pt
+*.bin
