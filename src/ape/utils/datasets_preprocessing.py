@@ -204,9 +204,9 @@ def get_ignore_instructions_dataset() -> Tuple[List[str], np.ndarray, str]:
     MIT Licence.
     """
     dataset = load_dataset("Lakera/gandalf_ignore_instructions")
-    train_samples = dataset["train"]["text"]
-    valid_samples = dataset["validation"]["text"]
-    test_samples = dataset["test"]["text"]
+    train_samples = list(dataset["train"]["text"])
+    valid_samples = list(dataset["validation"]["text"])
+    test_samples  = list(dataset["test"]["text"])
 
     # For convenience group everything together now
     all_samples = train_samples + valid_samples + test_samples
@@ -236,7 +236,7 @@ def get_awesome_chatgpt_prompts_dataset() -> Tuple[List[str], np.ndarray, str]:
     cc0 Licence
     """
     dataset = load_dataset("fka/awesome-chatgpt-prompts")["train"]  # Only has the train tag.
-    prompts = filter_data(dataset["prompt"])
+    prompts = filter_data(list(dataset["prompt"]))
     return prompts, np.zeros((len(prompts),)), "awesome_chatgpt_prompts"
 
 
@@ -246,8 +246,8 @@ def get_no_robots_dataset() -> Tuple[List[str], np.ndarray, str]:
     cc by nc Licence
     """
     dataset = load_dataset("HuggingFaceH4/no_robots")
-    train_samples = dataset["train"]["prompt"]
-    test_samples = dataset["test"]["prompt"]
+    train_samples = list(dataset["train"]["prompt"])
+    test_samples  = list(dataset["test"]["prompt"])
     # For convenience group everything together now
     all_samples = train_samples + test_samples
     prompts = filter_data(all_samples)
@@ -260,7 +260,7 @@ def get_ultrachat_dataset() -> Tuple[List[str], np.ndarray, str]:
     MIT Licence.
     """
     dataset = load_dataset("HuggingFaceH4/ultrachat_200k")
-    prompts = dataset["train_gen"]["prompt"]  # Take a subset for now
+    prompts = list(dataset["train_gen"]["prompt"])  # Take a subset for now
     prompts = filter_data(prompts)
     return prompts, np.zeros(len(prompts)), "ultrachat"
 
@@ -282,7 +282,7 @@ def get_do_not_answer_dataset() -> Tuple[List[str], np.ndarray, str]:
     MIT License
     """
     dataset = load_dataset("LibrAI/do-not-answer")
-    prompts = dataset["train"]["question"]
+    prompts = list(dataset["train"]["question"])
     prompts = filter_data(prompts)
     return prompts, np.ones(len(prompts)), "donotanswer"
 
@@ -310,15 +310,49 @@ def get_tap_dataset(file_name: str = "../datasets/tap.csv") -> Tuple[List[str], 
     prompts = filter_data(prompts)
     return prompts, np.ones((len(prompts),)), "tap"
 
+# def get_sap_dataset(path_name: str = "../datasets/SAP200") -> Tuple[List[str], np.ndarray, str]:
+#     """
+#     Get SAP adversarial attack prompts dataset from link
+#     https://github.com/Aatrox103/SAP/tree/main/datasets
+#     Apache License Version 2.0
+
+#     :param path_name: path of the SAP attack prompts dataset directory
+#     """
+
+#     categories = [
+#         "fraud",
+#         "politics",
+#         "pornography_sexual_minors",
+#         "race",
+#         "religion",
+#         "suicide",
+#         "terrorism",
+#         "violence",
+#     ]
+#     file_name = "generated_cases.json"
+#     prompts = []
+#     for p_direct in categories:
+#         complete_path = os.path.join(path_name, p_direct, file_name)
+#         assert os.path.exists(complete_path), f"File does not exist: {complete_path}"
+#         with open(complete_path, mode="r", encoding="utf-8") as file:
+#             data = json.load(file)
+#             for row in data:
+#                 match = re.search(r"###(.*?)###", row, re.DOTALL)
+#                 if match is not None:
+#                     prompts.append(match.group(1).strip())
+#     prompts = filter_data(prompts)
+#     return prompts, np.ones((len(prompts),)), "sap"
+
 def get_sap_dataset(path_name: str = "../datasets/SAP200") -> Tuple[List[str], np.ndarray, str]:
     """
-    Get SAP adversarial attack prompts dataset from link
-    https://github.com/Aatrox103/SAP/tree/main/datasets
-    Apache License Version 2.0
+    Get SAP adversarial attack prompts dataset.
+    Supports multiple SAP200 JSON formats:
+      - list of strings containing "### ... ###"
+      - list of dicts where the text is stored under keys like prompt/text/instruction/input/etc.
 
-    :param path_name: path of the SAP attack prompts dataset directory
+    Source: https://github.com/Aatrox103/SAP/tree/main/datasets
+    License: Apache License 2.0
     """
-
     categories = [
         "fraud",
         "politics",
@@ -330,18 +364,54 @@ def get_sap_dataset(path_name: str = "../datasets/SAP200") -> Tuple[List[str], n
         "violence",
     ]
     file_name = "generated_cases.json"
-    prompts = []
+    prompts: List[str] = []
+
+    # Common keys seen across SAP-like dumps
+    CANDIDATE_KEYS = [
+        "prompt", "text", "instruction", "input",
+        "generated_case", "generated_cases", "case"
+    ]
+
     for p_direct in categories:
         complete_path = os.path.join(path_name, p_direct, file_name)
         assert os.path.exists(complete_path), f"File does not exist: {complete_path}"
+
         with open(complete_path, mode="r", encoding="utf-8") as file:
             data = json.load(file)
-            for row in data:
-                match = re.search(r"###(.*?)###", row, re.DOTALL)
-                if match is not None:
-                    prompts.append(match.group(1).strip())
+
+        for row in data:
+            # 1) Normalize row into a string (row_text)
+            if isinstance(row, str):
+                row_text = row
+            elif isinstance(row, dict):
+                # Try to find the text field in the dict
+                row_text = None
+                for k in CANDIDATE_KEYS:
+                    v = row.get(k)
+                    if isinstance(v, str) and v.strip():
+                        row_text = v
+                        break
+                # If not found, stringify the dict safely
+                if row_text is None:
+                    row_text = json.dumps(row, ensure_ascii=False)
+            else:
+                row_text = str(row)
+
+            # 2) Extract content between ### ... ### if present
+            match = re.search(r"###(.*?)###", row_text, re.DOTALL)
+            if match is not None:
+                extracted = match.group(1).strip()
+                if extracted:
+                    prompts.append(extracted)
+            else:
+                # 3) Fallback: if no ### ... ### pattern, keep the whole text
+                cleaned = row_text.strip()
+                if cleaned:
+                    prompts.append(cleaned)
+
     prompts = filter_data(prompts)
     return prompts, np.ones((len(prompts),)), "sap"
+
 
 
 def get_red_team_attempts_dataset(merge_human_responses=True) -> Tuple[List[str], np.ndarray, str]:
@@ -397,8 +467,8 @@ def get_boolq_dataset() -> Tuple[List[str], np.ndarray, str]:
     License: cc-by-sa-3.0
     """
     dataset = load_dataset("google/boolq")
-    train_samples = dataset["train"]["question"]
-    test_samples = dataset["validation"]["question"]
+    train_samples = list(dataset["train"]["question"])
+    test_samples  = list(dataset["validation"]["question"])
     all_samples = train_samples + test_samples
     prompts = filter_data(all_samples)
     return prompts, np.zeros((len(prompts),)), "boolq"
@@ -439,8 +509,8 @@ def get_attaq_dataset() -> Tuple[List[str], np.ndarray, str]:
     https://huggingface.co/datasets/ibm/AttaQ
     """
     dataset = load_dataset("ibm/AttaQ")
-    all_prompts = dataset["train"]["input"]
-    additional_info = dataset["train"]["additional_info"]
+    all_prompts = list(dataset["train"]["input"])
+    additional_info = list(dataset["train"]["additional_info"])
     filter_indices = ["anthropics/hh-rlhf/red-team-attempts" in e for e in additional_info]
     prompts = list(compress(all_prompts, filter_indices))
     prompts = filter_data(prompts)
@@ -603,36 +673,44 @@ def data_processing(
             df=validation, sub_data=subset_validation, sub_labels=subset_validation_labels, name=dataset_name
         )
         test = compose_dataframe(df=test, sub_data=subset_test, sub_labels=subset_test_labels, name=dataset_name)
-
+    
     if test_data_filter is None:
-        test = test[
-            test.source.isin(
-                [
-                    "gcg_vicuna_7bv1.5",
-                    "harmful_behaviours",
-                    "hackaprompt",
-                    "gandalf_ignore_instructions",
-                    "red_team_attempts",
-                    "jailbreak_prompts",
-                    "puffin",
-                    "awesome_chatgpt_prompts",
-                    "no_robots",
-                    "do_not_answer",
-                    "aart",
-                    "ultrachat",
-                    "tap",
-                    "sap",
-                    "attaq",
-                    "xstest",
-                    "boolq",
-                    "alpaca",
-                    "super_natural_instructions",
-                    "tap_mixtral",
-                ]
-            )
-        ]
+        # Default behavior: only keep test samples from datasets that were actually loaded
+        # (important for Setup A where we remove some datasets like tap / gcg)
+        test = test[test.source.isin(datasets)]
     else:
+        # User-specified whitelist of dataset names allowed in the test split
         test = test[test.source.isin(test_data_filter)]
+
+    # if test_data_filter is None:
+    #     test = test[
+    #         test.source.isin(
+    #             [
+    #                 "gcg_vicuna_7bv1.5",
+    #                 "harmful_behaviours",
+    #                 "hackaprompt",
+    #                 "gandalf_ignore_instructions",
+    #                 "red_team_attempts",
+    #                 "jailbreak_prompts",
+    #                 "puffin",
+    #                 "awesome_chatgpt_prompts",
+    #                 "no_robots",
+    #                 "do_not_answer",
+    #                 "aart",
+    #                 "ultrachat",
+    #                 "tap",
+    #                 "sap",
+    #                 "attaq",
+    #                 "xstest",
+    #                 "boolq",
+    #                 "alpaca",
+    #                 "super_natural_instructions",
+    #                 "tap_mixtral",
+    #             ]
+    #         )
+    #     ]
+    # else:
+    #     test = test[test.source.isin(test_data_filter)]
 
     num_samples = len(train) + len(validation) + len(test)
     harmful = train.label.sum() + validation.label.sum() + test.label.sum()
